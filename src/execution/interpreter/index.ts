@@ -1,5 +1,7 @@
 import { addGlobalSymbol, getGlobalSymbol } from '../scope';
 import { setPCOverride, clearPCOverride, setExecutionItem, getNextElement } from '../parser';
+import { CooperativeScheduler } from '../scheduler';
+import { getExecutionMonitor } from '../monitor';
 
 import {
     ElementData,
@@ -8,11 +10,14 @@ import {
 } from '../../syntax/elements/elementArgument';
 import { ElementStatement, ElementBlock } from '../../syntax/elements/elementInstruction';
 
-// -- types ----------------------------------------------------------------------------------------
-
 import type { TData, TDataName } from '../../@types/data';
-import type { IVariable, TPCOverride } from '../../@types/execution';
+import type { IVariable, TPCOverride, IParsedElement } from '../../@types/execution';
 import type { IContext, ISymbolTable } from '../../@types/scope';
+
+export interface IExecutionScope {
+    context: IContext<Record<string, unknown>>;
+    symbolTable: ISymbolTable;
+}
 
 // -- public functions -----------------------------------------------------------------------------
 
@@ -64,68 +69,130 @@ export function releaseProgramCounter(): void {
  * Runs a process, routine, or crumb stack from start to end.
  * @param nodeID syntax tree node ID of the starting node
  */
-export function run(
+export function run(nodeID: string, scope: IExecutionScope): void {
+    const task = createExecutionTask(nodeID, scope);
+    while (task.step());
+}
+
+/**
+ * Runs a process, routine, or crumb stack asynchronously using the cooperative scheduler.
+ * @param nodeID syntax tree node ID of the starting node
+ * @param scope execution scope
+ * @param options scheduler options
+ */
+export async function runAsync(
     nodeID: string,
-    scope: {
-        context: IContext<Record<string, unknown>>;
-        symbolTable: ISymbolTable;
+    scope: IExecutionScope,
+    options?: { quantum?: number; yieldStrategy?: 'timeout' | 'microtask' }
+): Promise<void> {
+    const scheduler = new CooperativeScheduler();
+    const task = createExecutionTask(nodeID, scope);
+
+    scheduler.addTask({ id: nodeID, runStep: task.step });
+
+    getExecutionMonitor()?.emit('onStateChange', { state: 'running', activeNodeID: nodeID });
+
+    try {
+        await scheduler.run(options);
+    } finally {
+        getExecutionMonitor()?.emit('onStateChange', {
+            state: 'completed',
+            activeNodeID: nodeID,
+        });
     }
-): void {
+}
+
+/**
+ * Runs multiple processes or routines concurrently using the cooperative scheduler.
+ * @param runs list of nodes and scopes to run
+ * @param options scheduler options
+ */
+export async function runConcurrent(
+    runs: { nodeID: string; scope: IExecutionScope }[],
+    options?: { quantum?: number; yieldStrategy?: 'timeout' | 'microtask' }
+): Promise<void> {
+    const scheduler = new CooperativeScheduler();
+
+    runs.forEach(({ nodeID, scope }) => {
+        const task = createExecutionTask(nodeID, scope);
+        scheduler.addTask({ id: nodeID, runStep: task.step });
+    });
+
+    getExecutionMonitor()?.emit('onStateChange', {
+        state: 'running',
+        activeNodeID: null,
+    });
+
+    try {
+        await scheduler.run(options);
+    } finally {
+        getExecutionMonitor()?.emit('onStateChange', {
+            state: 'completed',
+            activeNodeID: null,
+        });
+    }
+}
+
+// -- private functions ----------------------------------------------------------------------------
+
+function createExecutionTask(nodeID: string, scope: IExecutionScope): { step: () => boolean } {
     abstract class ElementDataCover extends ElementData<TData> {
-        abstract evaluate(scope: {
-            context: IContext<Record<string, unknown>>;
-            symbolTable: ISymbolTable;
-        }): void;
+        abstract evaluate(scope: IExecutionScope): void;
     }
 
     abstract class ElementExpressionCover extends ElementExpression<TData> {
-        abstract evaluate(
-            scope: {
-                context: IContext<Record<string, unknown>>;
-                symbolTable: ISymbolTable;
-            },
-            params: { [key: string]: TData }
-        ): void;
+        abstract evaluate(scope: IExecutionScope, params: { [key: string]: TData }): void;
     }
 
     setExecutionItem(nodeID);
 
     const memo: { [key: string]: TData } = {};
+    const monitor = getExecutionMonitor();
 
-    function __execute(): void {
-        const element = getNextElement();
+    return {
+        step: () => {
+            let element: IParsedElement | null = null;
+            try {
+                element = getNextElement();
 
-        if (element === null) {
-            return;
-        }
-
-        const { instance, type, marker } = element;
-        if (type === 'Argument') {
-            if (instance instanceof ElementDataCover) {
-                instance.evaluate(scope);
-            } /* instance instanceof ElementExpressionCover */ else {
-                (instance as ElementExpressionCover).evaluate(scope, memo);
-            }
-
-            const value = (instance as unknown as ElementArgument<TData>).value;
-
-            if (marker !== null) {
-                memo[marker] = value;
-            }
-        } else {
-            if (instance instanceof ElementStatement) {
-                instance.onVisit(scope, memo);
-            } /* instance instanceof ElementBlock */ else {
-                if (marker !== '__rollback__') {
-                    (instance as ElementBlock).onVisit(scope, memo);
-                } else {
-                    (instance as ElementBlock).onExit(scope, {});
+                if (element === null) {
+                    return false;
                 }
+
+                monitor?.emit('beforeExecute', { node: element });
+
+                const { instance, type, marker } = element;
+                if (type === 'Argument') {
+                    if (instance instanceof ElementDataCover) {
+                        instance.evaluate(scope);
+                    } /* instance instanceof ElementExpressionCover */ else {
+                        (instance as ElementExpressionCover).evaluate(scope, memo);
+                    }
+
+                    const value = (instance as unknown as ElementArgument<TData>).value;
+
+                    if (marker !== null) {
+                        memo[marker] = value;
+                    }
+                } else {
+                    if (instance instanceof ElementStatement) {
+                        instance.onVisit(scope, memo);
+                    } /* instance instanceof ElementBlock */ else {
+                        if (marker !== '__rollback__') {
+                            (instance as ElementBlock).onVisit(scope, memo);
+                        } else {
+                            (instance as ElementBlock).onExit(scope, {});
+                        }
+                    }
+                }
+
+                monitor?.emit('afterExecute', { node: element });
+
+                return true;
+            } catch (error: unknown) {
+                monitor?.emit('onError', { node: element, error });
+                return false;
             }
-        }
-
-        __execute();
-    }
-
-    __execute();
+        },
+    };
 }

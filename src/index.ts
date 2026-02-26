@@ -63,6 +63,10 @@ export type { IContext, ISymbolTable } from './@types/scope';
 
 export { registerContext, deregisterContext, hasContext } from './execution/scope';
 
+// -- monitor --------------------------------------------------------------------------------------
+
+export { ExecutionMonitor, setExecutionMonitor } from './execution/monitor';
+
 // -- interpreter ----------------------------------------------------------------------------------
 
 export {
@@ -71,6 +75,8 @@ export {
     overrideProgramCounter,
     releaseProgramCounter,
     run,
+    runAsync,
+    runConcurrent,
 } from './execution/interpreter';
 
 // == LIBRARY ======================================================================================
