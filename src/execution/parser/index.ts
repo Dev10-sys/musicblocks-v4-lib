@@ -1,4 +1,4 @@
-import type { IParsedElement, TPCOverride } from '../../@types/execution';
+import type { IParsedElement, TPCOverride, IPCRoutineCall } from '../../@types/execution';
 import type { TData } from '../../@types/data';
 
 import {
@@ -39,6 +39,11 @@ interface IFrame {
         | null;
 }
 
+interface ICallFrame {
+    frames: IFrame[];
+    returnNode: TreeNodeStatement | TreeNodeBlock | null;
+}
+
 /** Type definition for each root element's parsing state table. */
 type TProgramMapEntry = {
     /** Execution call frame stack. */
@@ -49,6 +54,7 @@ type TProgramMapEntry = {
     pcHandler: (() => void)[];
     /** Signal to override program counter's normal sequence. */
     pcOverride: TPCOverride;
+    callFrames: ICallFrame[];
 };
 
 /** Maintains the parsing state tables. */
@@ -96,6 +102,7 @@ function _reset(): void {
             pc: null,
             pcHandler: [],
             pcOverride: null,
+            callFrames: [],
         };
     }
 
@@ -105,6 +112,7 @@ function _reset(): void {
             pc: null,
             pcHandler: [],
             pcOverride: null,
+            callFrames: [],
         };
     }
 
@@ -114,6 +122,7 @@ function _reset(): void {
             pc: null,
             pcHandler: [],
             pcOverride: null,
+            callFrames: [],
         };
     }
 
@@ -271,6 +280,20 @@ export function clearPCOverride(): void {
     _programMap[_executionItem.bucket][_executionItem.node.nodeID].pcOverride = null;
 }
 
+export function invokeRoutineByNodeID(nodeID: string): boolean {
+    if (_executionItem === null) return false;
+
+    const routineNode = _routineNodes.find((n) => n.nodeID === nodeID);
+    if (!routineNode) return false;
+
+    _programMap[_executionItem.bucket][_executionItem.node.nodeID].pcOverride = {
+        type: '__callroutine__',
+        nodeID,
+    };
+
+    return true;
+}
+
 /**
  * Returns the next node in execution sequence.
  * @returns - element entry if present, else `null`
@@ -298,6 +321,26 @@ export function getNextElement(): IParsedElement | null {
             /*
              * Successful end of execution
              */
+
+            if (executionItemEntry.callFrames.length > 0) {
+                const callFrame = executionItemEntry.callFrames.pop()!;
+                executionItemEntry.frames = callFrame.frames;
+
+                if (callFrame.returnNode !== null) {
+                    executionItemEntry.frames.push({
+                        node: callFrame.returnNode,
+                        pages: null,
+                    });
+                    executionItemEntry.pc = callFrame.returnNode;
+                } else {
+                    executionItemEntry.pc =
+                        executionItemEntry.frames.length === 0
+                            ? null
+                            : executionItemEntry.frames[executionItemEntry.frames.length - 1].node;
+                }
+
+                return getNextElement();
+            }
 
             _reset();
             return null;
@@ -440,6 +483,28 @@ export function getNextElement(): IParsedElement | null {
                     ];
                 }
                 nextNode = null;
+            } else if (
+                executionItemEntry.pcOverride &&
+                typeof executionItemEntry.pcOverride === 'object' &&
+                (executionItemEntry.pcOverride as IPCRoutineCall).type === '__callroutine__'
+            ) {
+                const callSignal = executionItemEntry.pcOverride as IPCRoutineCall;
+                const routineNode = _routineNodes.find((n) => n.nodeID === callSignal.nodeID);
+
+                if (!routineNode) {
+                    throw Error(`Routine node "${callSignal.nodeID}" not found`);
+                }
+
+                executionItemEntry.callFrames.push({
+                    frames: [...frames],
+                    returnNode: (currentNode as TreeNodeStatement | TreeNodeBlock).afterConnection,
+                });
+
+                executionItemEntry.frames = [{ node: routineNode, pages: null }];
+
+                executionItemEntry.pc = routineNode;
+                executionItemEntry.pcOverride = null;
+                return;
             }
 
             if (executionItemEntry.pcOverride !== '__rollback__i') {

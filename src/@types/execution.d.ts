@@ -26,6 +26,11 @@ export type IParsedElementInstruction = {
 /** Type definition of the parsed element entry returned on fetching next element. */
 export type IParsedElement = IParsedElementArgument | IParsedElementInstruction;
 
+export type IPCRoutineCall = {
+    type: '__callroutine__';
+    nodeID: string;
+};
+
 /* Type definition for program counter override signals. */
 export type TPCOverride =
     | '__rollback__'
@@ -36,4 +41,5 @@ export type TPCOverride =
     | '__goinnerlast__'
     | '__goup__'
     | '__repeat__'
+    | IPCRoutineCall
     | null;

@@ -71,6 +71,7 @@ export {
     overrideProgramCounter,
     releaseProgramCounter,
     run,
+    invokeRoutine,
 } from './execution/interpreter';
 
 // == LIBRARY ======================================================================================
