@@ -166,3 +166,15 @@ export class ScopeStack implements IScopeStack {
         this._symbolTableStack.popFrame();
     }
 }
+
+export const addGlobalVariable = _symbolTableManager.addGlobalVariable.bind(_symbolTableManager);
+
+export const getGlobalVariable = _symbolTableManager.getGlobalVariable.bind(_symbolTableManager);
+
+export const addProcessVariable = _symbolTableManager.addProcessVariable.bind(_symbolTableManager);
+
+export const getProcessVariable = _symbolTableManager.getProcessVariable.bind(_symbolTableManager);
+
+export const addRoutineVariable = _symbolTableManager.addRoutineVariable.bind(_symbolTableManager);
+
+export const getRoutineVariable = _symbolTableManager.getRoutineVariable.bind(_symbolTableManager);

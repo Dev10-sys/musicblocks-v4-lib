@@ -2,6 +2,9 @@ import { ContextManager } from './context';
 
 // -- types ----------------------------------------------------------------------------------------
 
+import type { TData, TDataName } from '../../@types/data';
+import type { IVariable } from '../../@types/execution';
+
 import type {
     IContextStack,
     ISymbolTableManager,
@@ -134,6 +137,47 @@ export class SymbolTableManager implements ISymbolTableManager {
     /** Stores the symbol table stack instances by ID. */
     private _symbolTableMap: { [symbolTableID: string]: ISymbolTableStack } = {};
 
+    private _globalVariableTable: {
+        [dataType: string]: { [variable: string]: IVariable };
+    } = {};
+
+    private _processVariableTable: {
+        [process: string]: {
+            [dataType: string]: { [variable: string]: IVariable };
+        };
+    } = {};
+
+    private _routineVariableTable: {
+        [routine: string]: {
+            [dataType: string]: { [variable: string]: IVariable };
+        };
+    } = {};
+
+    // == private ==========================================
+
+    private _queryVariableTable(
+        table: { [dataType: string]: { [variable: string]: IVariable } },
+        variable: string,
+        dataType?: TDataName
+    ): IVariable | null {
+        if (dataType === undefined) {
+            let found: IVariable | null = null;
+            for (const typeKey in table) {
+                if (variable in table[typeKey]) {
+                    if (found !== null) {
+                        throw Error(
+                            `AmbiguousVariableError: Variable "${variable}" exists under multiple data types`
+                        );
+                    }
+                    found = table[typeKey][variable];
+                }
+            }
+            return found;
+        }
+
+        return dataType in table && variable in table[dataType] ? table[dataType][variable] : null;
+    }
+
     // == public ===========================================
 
     /**
@@ -213,7 +257,85 @@ export class SymbolTableManager implements ISymbolTableManager {
         return tableByType;
     }
 
+    public addGlobalVariable(variable: string, dataType: TDataName, value: TData): void {
+        if (!(dataType in this._globalVariableTable)) {
+            this._globalVariableTable[dataType] = {};
+        }
+
+        this._globalVariableTable[dataType][variable] = {
+            dataType,
+            value,
+        };
+    }
+
+    public getGlobalVariable(variable: string, dataType?: TDataName): IVariable | null {
+        return this._queryVariableTable(this._globalVariableTable, variable, dataType);
+    }
+
+    public addProcessVariable(
+        process: string,
+        variable: string,
+        dataType: TDataName,
+        value: TData
+    ): void {
+        if (!(process in this._processVariableTable)) {
+            this._processVariableTable[process] = {};
+        }
+
+        if (!(dataType in this._processVariableTable[process])) {
+            this._processVariableTable[process][dataType] = {};
+        }
+
+        this._processVariableTable[process][dataType][variable] = {
+            dataType,
+            value,
+        };
+    }
+
+    public getProcessVariable(
+        variable: string,
+        process: string,
+        dataType?: TDataName
+    ): IVariable | null {
+        if (!(process in this._processVariableTable)) return null;
+
+        return this._queryVariableTable(this._processVariableTable[process], variable, dataType);
+    }
+
+    public addRoutineVariable(
+        routine: string,
+        variable: string,
+        dataType: TDataName,
+        value: TData
+    ): void {
+        if (!(routine in this._routineVariableTable)) {
+            this._routineVariableTable[routine] = {};
+        }
+
+        if (!(dataType in this._routineVariableTable[routine])) {
+            this._routineVariableTable[routine][dataType] = {};
+        }
+
+        this._routineVariableTable[routine][dataType][variable] = {
+            dataType,
+            value,
+        };
+    }
+
+    public getRoutineVariable(
+        variable: string,
+        routine: string,
+        dataType?: TDataName
+    ): IVariable | null {
+        if (!(routine in this._routineVariableTable)) return null;
+
+        return this._queryVariableTable(this._routineVariableTable[routine], variable, dataType);
+    }
+
     public reset(): void {
         this._contextManager.reset();
+        this._globalVariableTable = {};
+        this._processVariableTable = {};
+        this._routineVariableTable = {};
     }
 }

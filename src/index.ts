@@ -61,7 +61,17 @@ export type { TPCOverride } from './@types/execution';
 
 export type { IContext, ISymbolTable } from './@types/scope';
 
-export { registerContext, deregisterContext, hasContext } from './execution/scope';
+export {
+    registerContext,
+    deregisterContext,
+    hasContext,
+    addGlobalVariable,
+    getGlobalVariable,
+    addProcessVariable,
+    getProcessVariable,
+    addRoutineVariable,
+    getRoutineVariable,
+} from './execution/scope';
 
 // -- interpreter ----------------------------------------------------------------------------------
 
