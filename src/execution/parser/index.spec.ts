@@ -9,6 +9,7 @@ import {
     setPCOverride,
     clearPCOverride,
     stackTrace,
+    invokeRoutineByNodeID,
 } from '.';
 
 import {
@@ -1071,6 +1072,263 @@ describe('Parser', () => {
                     next = getNextElement();
                     expect(next).toBe(null);
                     clearPCOverride();
+                });
+            });
+
+            describe('routine call', () => {
+                test('single routine call', () => {
+                    resetSyntaxTree();
+                    generateFromSnapshot({
+                        process: [
+                            {
+                                elementName: 'process',
+                                argMap: null,
+                                scope: [
+                                    {
+                                        elementName: 'box-boolean',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-boolean' },
+                                        },
+                                    },
+                                    {
+                                        elementName: 'box-number',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-number' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        routine: [
+                            {
+                                elementName: 'routine',
+                                argMap: { name: { elementName: 'value-string' } },
+                                scope: [
+                                    {
+                                        elementName: 'box-string',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-string' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        crumbs: [],
+                    });
+
+                    const processNode = getProcessNodes()[0];
+                    const routineNode = getRoutineNodes()[0];
+
+                    setExecutionItem(processNode.nodeID);
+
+                    const results: string[] = [];
+                    let guard = 0;
+                    while (guard < 100) {
+                        const next = getNextElement();
+                        if (next === null) break;
+                        results.push(next.instance.name);
+
+                        if (next.instance.name === 'box-boolean') {
+                            invokeRoutineByNodeID(routineNode.nodeID);
+                        }
+                        guard++;
+                    }
+
+                    expect(results).toEqual([
+                        'process',
+                        'value-string',
+                        'value-boolean',
+                        'box-boolean',
+                        'value-string',
+                        'routine',
+                        'value-string',
+                        'value-string',
+                        'box-string',
+                        'routine',
+                        'value-string',
+                        'value-number',
+                        'box-number',
+                        'process',
+                    ]);
+                });
+
+                test('nested routine call', () => {
+                    resetSyntaxTree();
+                    generateFromSnapshot({
+                        process: [
+                            {
+                                elementName: 'process',
+                                argMap: null,
+                                scope: [
+                                    {
+                                        elementName: 'box-boolean',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-boolean' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        routine: [
+                            {
+                                // Routine A
+                                elementName: 'routine',
+                                argMap: { name: { elementName: 'value-string' } },
+                                scope: [
+                                    {
+                                        elementName: 'box-string',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-string' },
+                                        },
+                                    },
+                                ],
+                            },
+                            {
+                                // Routine B
+                                elementName: 'routine',
+                                argMap: { name: { elementName: 'value-string' } },
+                                scope: [
+                                    {
+                                        elementName: 'box-number',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-number' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        crumbs: [],
+                    });
+
+                    const processNode = getProcessNodes()[0];
+                    const routineNodes = getRoutineNodes();
+                    const routineA = routineNodes[0];
+                    const routineB = routineNodes[1];
+
+                    setExecutionItem(processNode.nodeID);
+
+                    const results: string[] = [];
+                    let guard = 0;
+                    while (guard < 100) {
+                        const next = getNextElement();
+                        if (next === null) break;
+                        results.push(next.instance.name);
+
+                        if (next.instance.name === 'box-boolean') {
+                            invokeRoutineByNodeID(routineA.nodeID);
+                        } else if (next.instance.name === 'box-string') {
+                            invokeRoutineByNodeID(routineB.nodeID);
+                        }
+                        guard++;
+                    }
+
+                    expect(results).toEqual([
+                        'process',
+                        'value-string',
+                        'value-boolean',
+                        'box-boolean',
+                        'value-string',
+                        'routine',
+                        'value-string',
+                        'value-string',
+                        'box-string',
+                        'value-string',
+                        'routine',
+                        'value-string',
+                        'value-number',
+                        'box-number',
+                        'routine',
+                        'routine',
+                        'process',
+                    ]);
+                });
+
+                test('multi process isolation', () => {
+                    resetSyntaxTree();
+                    generateFromSnapshot({
+                        process: [
+                            {
+                                elementName: 'process',
+                                argMap: null,
+                                scope: [
+                                    {
+                                        elementName: 'box-boolean',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-boolean' },
+                                        },
+                                    },
+                                ],
+                            },
+                            {
+                                elementName: 'process',
+                                argMap: null,
+                                scope: [
+                                    {
+                                        elementName: 'box-number',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-number' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        routine: [
+                            {
+                                elementName: 'routine',
+                                argMap: { name: { elementName: 'value-string' } },
+                                scope: [
+                                    {
+                                        elementName: 'box-string',
+                                        argMap: {
+                                            name: { elementName: 'value-string' },
+                                            value: { elementName: 'value-string' },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        crumbs: [],
+                    });
+
+                    const processNodes = getProcessNodes();
+                    const routineNode = getRoutineNodes()[0];
+
+                    // Execute Process 1
+                    setExecutionItem(processNodes[0].nodeID);
+                    const results1: string[] = [];
+                    let guard = 0;
+                    while (guard < 100) {
+                        const next = getNextElement();
+                        if (next === null) break;
+                        results1.push(next.instance.name);
+                        if (next.instance.name === 'box-boolean') {
+                            invokeRoutineByNodeID(routineNode.nodeID);
+                        }
+                        guard++;
+                    }
+
+                    // Execute Process 2 (Reset should have happened)
+                    setExecutionItem(processNodes[1].nodeID);
+                    const results2: string[] = [];
+                    guard = 0;
+                    while (guard < 100) {
+                        const next = getNextElement();
+                        if (next === null) break;
+                        results2.push(next.instance.name);
+                        guard++;
+                    }
+
+                    expect(results1).toContain('box-string');
+                    expect(results2).not.toContain('box-string');
+                    expect(results2).toContain('box-number');
                 });
             });
 

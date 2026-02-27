@@ -1,5 +1,11 @@
 import { addGlobalSymbol, getGlobalSymbol } from '../scope';
-import { setPCOverride, clearPCOverride, setExecutionItem, getNextElement } from '../parser';
+import {
+    setPCOverride,
+    clearPCOverride,
+    setExecutionItem,
+    getNextElement,
+    invokeRoutineByNodeID,
+} from '../parser';
 import { CooperativeScheduler } from '../scheduler';
 import { getExecutionMonitor } from '../monitor';
 
@@ -63,6 +69,15 @@ export function overrideProgramCounter(signal: TPCOverride): void {
  */
 export function releaseProgramCounter(): void {
     clearPCOverride();
+}
+
+/**
+ * Invokes a routine by its node ID for the current execution item.
+ * @param routineNodeID syntax tree node ID of the routine
+ * @returns `true` if routine exists, else `false`
+ */
+export function invokeRoutine(routineNodeID: string): boolean {
+    return invokeRoutineByNodeID(routineNodeID);
 }
 
 /**

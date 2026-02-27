@@ -77,6 +77,7 @@ export {
     run,
     runAsync,
     runConcurrent,
+    invokeRoutine,
 } from './execution/interpreter';
 
 // == LIBRARY ======================================================================================
